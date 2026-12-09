@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Генератор диаграмм Санки</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px 30px;
+            text-align: center;
+        }
+        .header h1 { font-size: 28px; margin-bottom: 5px; }
+        .header p { opacity: 0.9; font-size: 14px; }
+        .main-content { display: flex; height: calc(100vh - 180px); }
+        .sidebar {
+            width: 350px;
+            background: #f8f9fa;
+            border-right: 2px solid #dee2e6;
+            padding: 20px;
+            overflow-y: auto;
+        }
+        .canvas-area {
+            flex: 1;
+            padding: 20px;
+            position: relative;
+            background: white;
+            overflow: auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .section { margin-bottom: 25px; }
+        .section h3 {
+            color: #495057;
+            margin-bottom: 12px;
+            font-size: 16px;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 5px;
+        }
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            margin: 5px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        button:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4); }
+        button.secondary { background: #6c757d; }
+        button.danger { background: #dc3545; }
+        button.success { background: #28a745; }
+        input[type="text"], input[type="number"], input[type="color"] {
+            width: 100%; padding: 8px 12px; border: 2px solid #dee2e6;
+            border-radius: 6px; font-size: 14px; margin: 5px 0;
+        }
+        input:focus { outline: none; border-color: #667eea; }
+        .node-item, .link-item {
+            background: white; border: 2px solid #dee2e6; border-radius: 8px;
+            padding: 12px; margin-bottom: 10px; transition: all 0.3s;
+        }
+        .node-item:hover, .link-item:hover {
+            border-color: #667eea; box-shadow: 0 2px 8px rgba(102, 126, 234, 0.2);
+        }
+        .item-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .item-label { font-weight: bold; color: #495057; }
+        .delete-btn {
+            background: #dc3545; color: white; border: none; border-radius: 50%;
+            width: 28px; height: 28px; min-width: 28px; cursor: pointer;
+            font-size: 16px; font-weight: bold; line-height: 1; text-align: center;
+            padding: 0; display: inline-flex; align-items: center; justify-content: center;
+        }
+        .toolbar { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; width: 100%; }
+        
+        /* Контейнер для SVG с центрированием */
+        #sankey-svg-container {
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            overflow-x: auto;
+        }
+
+        /* SVG больше НЕ растягивается на 100%! Ширина задаётся через JS */
+        #sankey-svg {
+            display: block;
+            border: 2px solid #dee2e6;
+            border-radius: 8px;
+            background: white;
+            /* УБРАНО: width: 100% — теперь ширина задаётся динамически */
+        }
+
+        .modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center;
+        }
+        .modal.active { display: flex; }
+        .modal-content {
+            background: white; border-radius: 15px; padding: 30px;
+            max-width: 500px; width: 90%; max-height: 80vh; overflow-y: auto;
+        }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; color: #495057; font-weight: 500; }
+        select { width: 100%; padding: 8px 12px; border: 2px solid #dee2e6; border-radius: 6px; font-size: 14px; }
+        .color-preview {
+            width: 40px; height: 40px; border-radius: 6px; border: 2px solid #dee2e6;
+            display: inline-block; vertical-align: middle; margin-left: 10px;
+        }
+        .empty-state { text-align: center; color: #6c757d; padding: 40px; font-style: italic; }
+        @media (max-width: 768px) {
+            .main-content { flex-direction: column; }
+            .sidebar { width: 100%; height: 400px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎨 Генератор диаграмм Санки</h1>
+            <p>Создавайте красивые диаграммы потоков данных</p>
+        </div>
+        <div class="main-content">
+            <div class="sidebar">
+                <div class="section">
+                    <h3>📊 Управление проектом</h3>
+                    <button onclick="saveProject()">💾 Сохранить проект</button>
+                    <button onclick="document.getElementById('file-input').click()">📂 Открыть проект</button>
+                    <input type="file" id="file-input" accept=".json" style="display:none" onchange="loadProject(event)">
+                    <button onclick="exportImage()" class="success">🖼️ Экспорт PNG</button>
+                    <button onclick="exportSVG()" class="secondary">📄 Экспорт SVG</button>
+                    <button onclick="clearAll()" class="danger">🗑️ Очистить всё</button>
+                </div>
+                <div class="section">
+                    <h3>➕ Добавить узел</h3>
+                    <div class="form-group"><label>Название узла:</label><input type="text" id="node-name" placeholder="Введите название"></div>
+                    <div class="form-group">
+                        <label>Цвет:</label><input type="color" id="node-color" value="#667eea">
+                        <span class="color-preview" id="color-preview" style="background: #667eea"></span>
+                    </div>
+                    <button onclick="addNode()">Добавить узел</button>
+                </div>
+                <div class="section">
+                    <h3>🔗 Добавить связь</h3>
+                    <div class="form-group"><label>От узла:</label><select id="source-node"></select></div>
+                    <div class="form-group"><label>К узлу:</label><select id="target-node"></select></div>
+                    <div class="form-group"><label>Значение потока:</label><input type="number" id="link-value" placeholder="10" min="1" value="10"></div>
+                    <button onclick="addLink()">Добавить связь</button>
+                </div>
+                <div class="section"><h3>📋 Узлы (<span id="node-count">0</span>)</h3><div id="nodes-list"></div></div>
+                <div class="section"><h3>🔗 Связи (<span id="link-count">0</span>)</h3><div id="links-list"></div></div>
+            </div>
+            <div class="canvas-area">
+                <div class="toolbar">
+                    <button onclick="updateDiagram()">🔄 Обновить диаграмму</button>
+                    <button onclick="autoLayout()" class="secondary">✨ Авто-расположение</button>
+                </div>
+                <div id="sankey-svg-container">
+                    <svg id="sankey-svg"></svg>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="edit-node-modal">
+        <div class="modal-content">
+            <h3>✏️ Редактировать узел</h3>
+            <div class="form-group"><label>Название:</label><input type="text" id="edit-node-name"></div>
+            <div class="form-group"><label>Цвет:</label><input type="color" id="edit-node-color"></div>
+            <button onclick="saveNodeEdit()">Сохранить</button>
+            <button onclick="closeModal()" class="secondary">Отмена</button>
+        </div>
+    </div>
+
+    <script>
+        class SankeyGenerator {
+            constructor() { this.nodeWidth = 20; this.nodePadding = 15; }
+            
+            compute(data, width, height) {
+                const nodes = data.nodes.map((n, i) => ({ ...n, index: i, x0: 0, x1: 0, y0: 0, y1: 0 }));
+                const links = data.links.map(l => ({
+                    ...l,
+                    source: typeof l.source === 'number' ? nodes[l.source] : l.source,
+                    target: typeof l.target === 'number' ? nodes[l.target] : l.target
+                }));
+                
+                nodes.forEach(node => {
+                    node.value = Math.max(
+                        links.filter(l => l.source.index === node.index).reduce((s, l) => s + l.value, 0),
+                        links.filter(l => l.target.index === node.index).reduce((s, l) => s + l.value, 0)
+                    );
+                    if (node.value === 0) node.value = 1;
+                });
+                
+                const columns = this.computeColumns(nodes, links);
+                const numColumns = Math.max(...columns) + 1;
+                
+                // Минимальные отступы — только для подписей
+                const marginX = 10;
+                const availableWidth = width - 2 * marginX;
+                const columnWidth = availableWidth / Math.max(numColumns, 1);
+                
+                nodes.forEach((node, i) => {
+                    node.x0 = marginX + columns[i] * columnWidth;
+                    node.x1 = node.x0 + this.nodeWidth;
+                });
+                
+                this.computeYPositions(nodes, links, height);
+                return { nodes, links };
+            }
+            
+            computeColumns(nodes, links) {
+                const columns = new Array(nodes.length).fill(0);
+                const visited = new Set();
+                const queue = [];
+                nodes.forEach((node, i) => {
+                    if (!links.some(l => l.target.index === i)) { queue.push(i); visited.add(i); }
+                });
+                if (queue.length === 0 && nodes.length > 0) { queue.push(0); visited.add(0); }
+                
+                while (queue.length > 0) {
+                    const idx = queue.shift();
+                    links.forEach(link => {
+                        if (link.source.index === idx && !visited.has(link.target.index)) {
+                            columns[link.target.index] = Math.max(columns[link.target.index], columns[idx] + 1);
+                            visited.add(link.target.index);
+                            queue.push(link.target.index);
+                        }
+                    });
+                }
+                return columns;
+            }
+            
+            computeYPositions(nodes, links, height) {
+                const columns = {};
+                const colArray = this.computeColumns(nodes, links);
+                nodes.forEach((node, i) => {
+                    const col = colArray[i];
+                    if (!columns[col]) columns[col] = [];
+                    columns[col].push(node);
+                });
+                
+                Object.values(columns).forEach(columnNodes => {
+                    const totalValue = columnNodes.reduce((s, n) => s + n.value, 0);
+                    const marginY = 10;
+                    const availableHeight = height - 2 * marginY;
+                    let currentY = marginY;
+                    columnNodes.forEach(node => {
+                        const nodeHeight = Math.max(30, (node.value / totalValue) * availableHeight);
+                        node.y0 = currentY;
+                        node.y1 = currentY + nodeHeight;
+                        currentY = node.y1 + this.nodePadding;
+                    });
+                });
+                
+                links.forEach(link => {
+                    const sH = link.source.y1 - link.source.y0;
+                    const tH = link.target.y1 - link.target.y0;
+                    link.width = Math.min((link.value / link.source.value) * sH, (link.value / link.target.value) * tH);
+                });
+            }
+            
+            createLinkPath(source, target, width) {
+                const sx = source.x1, sy = source.y0 + (source.y1 - source.y0)/2;
+                const tx = target.x0, ty = target.y0 + (target.y1 - target.y0)/2;
+                const dx = tx - sx;
+                const t1 = sy - width/2, t2 = ty - width/2;
+                const b1 = sy + width/2, b2 = ty + width/2;
+                return `M ${sx} ${t1} C ${sx+dx/3} ${t1}, ${tx-dx/3} ${t2}, ${tx} ${t2} L ${tx} ${b2} C ${tx-dx/3} ${b2}, ${sx+dx/3} ${b1}, ${sx} ${b1} Z`;
+            }
+            
+            getContentBounds(nodes) {
+                if (!nodes.length) return { minY: 0, maxY: 100, maxX: 100 };
+                let minY = Infinity, maxY = -Infinity, maxX = -Infinity;
+                nodes.forEach(n => {
+                    minY = Math.min(minY, n.y0);
+                    maxY = Math.max(maxY, n.y1);
+                    maxX = Math.max(maxX, n.x1);
+                });
+                return { minY: minY - 5, maxY: maxY + 5, maxX: maxX + 5 };
+            }
+        }
+        
+        let projectData = { nodes: [], links: [] };
+        let editingNodeId = null;
+        const sankeyGen = new SankeyGenerator();
+
+        document.addEventListener('DOMContentLoaded', () => {
+            updateNodeSelects(); renderLists(); updateDiagram();
+            document.getElementById('node-color').addEventListener('input', e => {
+                document.getElementById('color-preview').style.background = e.target.value;
+            });
+        });
+
+        function addNode() {
+            const name = document.getElementById('node-name').value.trim();
+            const color = document.getElementById('node-color').value;
+            if (!name) return alert('Введите название');
+            projectData.nodes.push({ id: Date.now(), name, color });
+            document.getElementById('node-name').value = '';
+            updateNodeSelects(); renderLists(); updateDiagram();
+        }
+
+        function addLink() {
+            const s = parseInt(document.getElementById('source-node').value);
+            const t = parseInt(document.getElementById('target-node').value);
+            const v = parseInt(document.getElementById('link-value').value);
+            if (!s || !t) return alert('Выберите оба узла');
+            if (s === t) return alert('Нельзя соединить узел с самим собой');
+            if (!v || v <= 0) return alert('Некорректное значение');
+            projectData.links.push({ source: s, target: t, value: v });
+            document.getElementById('link-value').value = '10';
+            renderLists(); updateDiagram();
+        }
+
+        function deleteNode(id) {
+            if (!confirm('Удалить узел и связи?')) return;
+            projectData.nodes = projectData.nodes.filter(n => n.id !== id);
+            projectData.links = projectData.links.filter(l => l.source !== id && l.target !== id);
+            updateNodeSelects(); renderLists(); updateDiagram();
+        }
+
+        function deleteLink(i) { projectData.links.splice(i, 1); renderLists(); updateDiagram(); }
+
+        function editNode(id) {
+            const n = projectData.nodes.find(x => x.id === id);
+            if (!n) return;
+            editingNodeId = id;
+            document.getElementById('edit-node-name').value = n.name;
+            document.getElementById('edit-node-color').value = n.color;
+            document.getElementById('edit-node-modal').classList.add('active');
+        }
+
+        function saveNodeEdit() {
+            const n = projectData.nodes.find(x => x.id === editingNodeId);
+            if (n) { n.name = document.getElementById('edit-node-name').value.trim(); n.color = document.getElementById('edit-node-color').value; }
+            closeModal(); renderLists(); updateDiagram();
+        }
+
+        function closeModal() { document.getElementById('edit-node-modal').classList.remove('active'); editingNodeId = null; }
+
+        function updateNodeSelects() {
+            const opts = projectData.nodes.map(n => `<option value="${n.id}">${n.name}</option>`).join('');
+            document.getElementById('source-node').innerHTML = '<option value="">Выберите узел</option>' + opts;
+            document.getElementById('target-node').innerHTML = '<option value="">Выберите узел</option>' + opts;
+        }
+
+        function renderLists() {
+            const nl = document.getElementById('nodes-list');
+            document.getElementById('node-count').textContent = projectData.nodes.length;
+            nl.innerHTML = projectData.nodes.length ? projectData.nodes.map(n => `
+                <div class="node-item"><div class="item-header"><span class="item-label">${n.name}</span>
+                <div><button onclick="editNode(${n.id})" style="padding:4px 8px;margin-right:5px;">✏️</button>
+                <button class="delete-btn" onclick="deleteNode(${n.id})">×</button></div></div>
+                <div style="display:flex;align-items:center;gap:10px;"><span style="color:#6c757d;font-size:12px;">ID: ${n.id}</span>
+                <div style="width:20px;height:20px;background:${n.color};border-radius:4px;"></div></div></div>`).join('') 
+                : '<div class="empty-state">Нет узлов</div>';
+
+            const ll = document.getElementById('links-list');
+            document.getElementById('link-count').textContent = projectData.links.length;
+            ll.innerHTML = projectData.links.length ? projectData.links.map((l, i) => {
+                const sn = projectData.nodes.find(n => n.id === l.source);
+                const tn = projectData.nodes.find(n => n.id === l.target);
+                return `<div class="link-item"><div class="item-header"><span class="item-label">${sn?sn.name:'?'} → ${tn?tn.name:'?'}</span>
+                <button class="delete-btn" onclick="deleteLink(${i})">×</button></div>
+                <div style="color:#6c757d;font-size:12px;">Значение: ${l.value}</div></div>`;
+            }).join('') : '<div class="empty-state">Нет связей</div>';
+        }
+
+        function updateDiagram() {
+            const svgEl = document.getElementById('sankey-svg');
+            const ns = "http://www.w3.org/2000/svg";
+            while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
+            
+            if (!projectData.nodes.length || !projectData.links.length) {
+                svgEl.setAttribute('height', '400');
+                svgEl.style.width = '100%';
+                svgEl.style.height = '400px';
+                const t = document.createElementNS(ns, 'text');
+                t.setAttribute('x', '50%'); t.setAttribute('y', '50%'); t.setAttribute('text-anchor', 'middle');
+                t.setAttribute('dy', '0.35em'); t.style.fontSize='18px'; t.style.fill='#6c757d';
+                t.textContent = 'Добавьте узлы и связи'; svgEl.appendChild(t);
+                return;
+            }
+
+            // Берём доступную ширину контейнера
+            const containerWidth = document.getElementById('sankey-svg-container').clientWidth;
+            const containerHeight = Math.max(400, document.querySelector('.canvas-area').clientHeight - 80);
+            
+            const { nodes, links } = sankeyGen.compute(
+                { 
+                    nodes: projectData.nodes.map(n => ({name:n.name, color:n.color})), 
+                    links: projectData.links.map(l => ({
+                        source: projectData.nodes.findIndex(n=>n.id===l.source),
+                        target: projectData.nodes.findIndex(n=>n.id===l.target),
+                        value: l.value
+                    }))
+                }, 
+                containerWidth, 
+                containerHeight
+            );
+
+            // Вычисляем реальные границы контента
+            const bounds = sankeyGen.getContentBounds(nodes);
+            const actualWidth = bounds.maxX + 20; // +20 для запаса справа (подписи)
+            const actualHeight = bounds.maxY - bounds.minY + 40;
+            
+            // !!! ГЛАВНОЕ ИСПРАВЛЕНИЕ: устанавливаем точную ширину SVG под контент
+            // вместо width: 100%
+            svgEl.setAttribute('width', actualWidth);
+            svgEl.setAttribute('height', actualHeight);
+            svgEl.style.width = actualWidth + 'px';   // ← было '100%', теперь точный размер
+            svgEl.style.height = actualHeight + 'px';
+
+            const defs = document.createElementNS(ns, 'defs');
+            svgEl.appendChild(defs);
+
+            links.forEach((link, i) => {
+                const gid = `g-${i}`;
+                const grad = document.createElementNS(ns, 'linearGradient');
+                grad.setAttribute('id', gid);
+                grad.setAttribute('x1','0%'); grad.setAttribute('y1','0%'); grad.setAttribute('x2','100%'); grad.setAttribute('y2','0%');
+                const s1 = document.createElementNS(ns,'stop'); s1.setAttribute('offset','0%'); s1.setAttribute('stop-color',link.source.color); s1.setAttribute('stop-opacity','0.8');
+                const s2 = document.createElementNS(ns,'stop'); s2.setAttribute('offset','100%'); s2.setAttribute('stop-color',link.target.color); s2.setAttribute('stop-opacity','0.8');
+                grad.appendChild(s1); grad.appendChild(s2); defs.appendChild(grad);
+
+                const p = document.createElementNS(ns,'path');
+                p.setAttribute('d', sankeyGen.createLinkPath(link.source, link.target, link.width));
+                p.setAttribute('fill', `url(#${gid})`);
+                const title = document.createElementNS(ns,'title');
+                title.textContent = `${link.source.name} → ${link.target.name} (${link.value})`;
+                p.appendChild(title);
+                svgEl.appendChild(p);
+            });
+
+            nodes.forEach(node => {
+                const r = document.createElementNS(ns,'rect');
+                r.setAttribute('x',node.x0); r.setAttribute('y',node.y0);
+                r.setAttribute('width',node.x1-node.x0); r.setAttribute('height',node.y1-node.y0);
+                r.setAttribute('fill',node.color); r.setAttribute('stroke','#fff'); r.setAttribute('stroke-width','2');
+                r.setAttribute('rx','3'); r.setAttribute('ry','3');
+                svgEl.appendChild(r);
+
+                const t = document.createElementNS(ns,'text');
+                const isLeft = node.x0 < containerWidth / 2;
+                t.setAttribute('x', isLeft ? node.x1 + 10 : node.x0 - 10);
+                t.setAttribute('y', (node.y0+node.y1)/2); t.setAttribute('dy','0.35em');
+                t.setAttribute('text-anchor', isLeft?'start':'end');
+                t.style.fontSize='12px'; t.style.fontWeight='bold'; t.style.fill='#333';
+                t.textContent = node.name;
+                svgEl.appendChild(t);
+            });
+        }
+
+        function autoLayout() { updateDiagram(); }
+
+        function saveProject() {
+            const b = new Blob([JSON.stringify(projectData,null,2)],{type:'application/json'});
+            const a = document.createElement('a'); a.href=URL.createObjectURL(b); a.download='sankey.json'; a.click();
+        }
+
+        function loadProject(e) {
+            const f = e.target.files[0]; if(!f) return;
+            const r = new FileReader();
+            r.onload = ev => {
+                try {
+                    const d = JSON.parse(ev.target.result);
+                    if(d.nodes && d.links) { projectData=d; updateNodeSelects(); renderLists(); updateDiagram(); alert('Загружено!'); }
+                    else alert('Ошибка формата');
+                } catch(err) { alert('Ошибка: '+err.message); }
+            };
+            r.readAsText(f); e.target.value='';
+        }
+
+        function exportImage() {
+            const svg = document.getElementById('sankey-svg');
+            const w = parseInt(svg.getAttribute('width'));
+            const h = parseInt(svg.getAttribute('height'));
+            const data = new XMLSerializer().serializeToString(svg);
+            const c = document.createElement('canvas'); c.width=w; c.height=h;
+            const ctx = c.getContext('2d');
+            const img = new Image();
+            img.onload = () => {
+                ctx.fillStyle='white'; ctx.fillRect(0,0,w,h); ctx.drawImage(img,0,0);
+                const a = document.createElement('a'); a.download='sankey.png'; a.href=c.toDataURL('image/png'); a.click();
+            };
+            img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(data)));
+        }
+
+        function exportSVG() {
+            const svg = document.getElementById('sankey-svg');
+            const clone = svg.cloneNode(true);
+            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+            
+            const serializer = new XMLSerializer();
+            let source = serializer.serializeToString(clone);
+            
+            if(!source.match(/^<\?xml/)) {
+                source = '<?xml version="1.0" standalone="no"?>\r\n' + source;
+            }
+
+            const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(source);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'sankey-diagram.svg';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        function clearAll() {
+            if(!confirm('Очистить всё?')) return;
+            projectData={nodes:[],links:[]}; updateNodeSelects(); renderLists(); updateDiagram();
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Генератор диаграмм Санки</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; background: #1e1e24; color: #e6e6e6; }
+header { position: relative; z-index: 3; display: flex; gap: 8px; align-items: center; padding: 10px 14px; background: #26262f; border-bottom: 1px solid #333; flex-wrap: wrap; }
+header h1 { font-size: 15px; margin: 0 0 0 6px; font-weight: 600; color: #cfcfd8; }
+button { background: #353542; color: #e6e6e6; border: 1px solid #4a4a58; border-radius: 6px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
+button:hover { background: #424250; }
+button.active { background: #2e6bd6; border-color: #3b82f6; }
+main { display: flex; gap: 12px; padding: 12px; height: calc(100vh - 62px); }
+aside { width: 268px; flex-shrink: 0; background: #26262f; border: 1px solid #333; border-radius: 8px; padding: 12px; overflow-y: auto; }
+aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #9aa0ad; margin: 4px 0 10px; }
+.field { margin-bottom: 10px; }
+.field label { display: block; font-size: 12px; color: #9aa0ad; margin-bottom: 3px; }
+input[type=text], input[type=number], input[type=color] { width: 100%; background: #1e1e24; border: 1px solid #444; border-radius: 5px; color: #e6e6e6; padding: 6px 7px; font-size: 13px; }
+input[type=color] { height: 30px; padding: 2px; cursor: pointer; }
+.row { display: flex; gap: 8px; }
+.Row .field { flex: 1; }
+.ro { color: #7d8290; }
+.link-row { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 5px; background: #1e1e24; margin-bottom: 5px; font-size: 12px; }
+.link-row input[type=number] { width: 64px; background: #1e1e24; border: 1px solid #444; border-radius: 5px; color: #e6e6e6; padding: 4px 6px; font-size: 12px; }
+.link-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-row button { padding: 2px 8px; font-size: 13px; background: #3a2428; border-color: #5a3a40; }
+.chip { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 3px; }
+#hint { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: #26262f; border: 1px solid #444; padding: 6px 14px; border-radius: 20px; font-size: 12px; color: #9aa0ad; pointer-events: none; z-index: 5; max-width: 90vw; }
+#errbar { position: fixed; top: 8px; right: 12px; background: #7a1f1f; border: 1px solid #b03030; color: #fff; padding: 8px 14px; border-radius: 6px; font-size: 12px; z-index: 10; max-width: 60vw; overflow: auto; display: none; }
+#wrap { flex: 1; display: flex; align-items: flex-start; justify-content: center; background: #2a2a34; border: 1px solid #333; border-radius: 8px; overflow: auto; }
+canvas { max-width: 100%; height: auto; cursor: default; }
+.muted { color: #9aa0ad; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Диаграмма Санки</h1>
+  <button id="btnSelect" class="active">Выбрать</button>
+  <button id="btnAdd">＋ Узел</button>
+  <button id="btnLink">Связь (от → к)</button>
+  <button id="btnAuto">Авторасстановка</button>
+  <span style="width:1px;height:22px;background:#333"></span>
+  <button id="btnSave">Сохранить JSON</button>
+  <button id="btnOpen">Открыть JSON</button>
+  <button id="btnExport">Экспорт PNG (по центру)</button>
+  <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+</header>
+<main>
+  <aside id="tools">
+    <h2>Свойства узла</h2>
+    <div class="field"><label>Подпись</label><input type="text" id="pLabel" placeholder="Узел"></div>
+    <div class="field"><label>Цвет (задаёт градиенты связей)</label><input type="color" id="pColor" value="#2e6bd6"></div>
+    <div class="field"><label>Ширина узла (не раздувается — сколько задали)</label><input type="number" id="pW" min="40" step="1" value="140"></div>
+    <div class="field"><label>Высота (авто, из суммы потоков)</label><input type="text" id="pHInfo" class="ro" readonly style="background:#17171d"></div>
+    <div class="row">
+      <div class="field"><label>X (авто, мир)</label><input type="number" id="pX" class="ro" readonly style="background:#17171d"></div>
+      <div class="field"><label>Y (авто, мир)</label><input type="number" id="pY" class="ro" readonly style="background:#17171d"></div>
+    </div>
+    <button id="btnDelNode" style="width:100%">Удалить узел (Del)</button>
+    <p class="muted" id="noSel">Кликните по узлу, чтобы редактировать.</p>
+    <h2 style="margin-top:18px">Связи</h2>
+    <div class="field"><label>Значение новой связи, ед. (1 ед. = 20 px ширины полосы)</label><input type="number" id="linkValue" min="1" step="1" value="3"></div>
+    <div id="newLinkBox" style="display:none;margin-bottom:10px">
+      <div class="muted" id="newLinkText"></div>
+      <button id="btnCancelLink" style="width:100%;margin-top:6px;background:#3a2428;border-color:#5a3a40">Отмена (Esc)</button>
+    </div>
+    <div id="linksList"></div>
+  </aside>
+  <div id="wrap"><canvas id="c" width="1500" height="760"></canvas></div>
+</main>
+<div id="hint"></div>
+<div id="errbar"></div>
+
+<script>
+"use strict";
+function showErr(e) {
+  var b = document.getElementById("errbar");
+  b.textContent = "Ошибка скрипта: " + (e && e.message ? e.message : e);
+  b.style.display = "block";
+}
+window.addEventListener("error", function(e){ showErr(e.error || {message: String(e.message)}); });
+
+var c = document.getElementById("c"), ctx = c.getContext("2d");
+var W = c.width, H = c.height;
+
+var SCALE = 20, MINH = 36, MAXH = 340, GAPY = 3, COLGAP = 10, MARGIN = 56, MAXCOL = 12, CPAD = 28;
+
+var nodes = [], links = [], nextId = 1, nextOrder = 0;
+var mode = "select", selected = null, linkFrom = null, dragging = null;
+var dragStart = { x: 0, y: 0 }, dragOrder0 = 0, cachedColStep = 160;
+var offX = 0, offY = 0;   // единый сдвиг центрирования: экран и экспорт
+
+var PALETTE = ["#2e6bd6","#d64545","#3fa367","#b357c7","#d68a2e","#2ea0a8","#a8562e","#7a4fd6"];
+
+function hexRgba(hex, a) {
+  var h = String(hex).replace("#", "");
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  var r = parseInt(h.slice(0,2), 16), g = parseInt(h.slice(2,4), 16), b = parseInt(h.slice(4,6), 16);
+  return "rgba(" + r + "," + g + "," + b + "," + a + ")";
+}
+
+function findNode(id) {
+  for (var i = 0; i < nodes.length; i++) if (nodes[i].id === id) return nodes[i];
+  return null;
+}
+
+function mkNode(x, y, label) {
+  return { id: nextId++, label: label || "Узел " + nodes.length, color: PALETTE[nodes.length % PALETTE.length],
+           w: 140, lockedCol: null, order: nextOrder++, _x: 0, _y: 0, _h: 0, _dw: 140 };
+}
+
+function setLinkValue(idx, raw) {
+  var v = Math.max(1, parseInt(raw, 10) || 1);
+  if (idx >= 0 && idx < links.length) { links[idx].value = v; draw(); }
+}
+
+function layout() {
+  var autoCol = {}, i, n, l, colX, yCursor, col, list, outSum, inSum, nOut, nIn, needOut, needIn, maxCol = 0;
+  for (i = 0; i < nodes.length; i++) autoCol[nodes[i].id] = 0;
+  for (var pass = 0; pass < nodes.length + 2; pass++)
+    for (i = 0; i < links.length; i++) {
+      l = links[i];
+      var a = findNode(l.from), b = findNode(l.to);
+      if (a && b) {
+        var ca = a.lockedCol !== null && a.lockedCol !== undefined ? a.lockedCol : autoCol[a.id];
+        autoCol[b.id] = Math.max(autoCol[b.id], ca + 1);
+      }
+    }
+  var cols = {};
+  for (i = 0; i < nodes.length; i++) {
+    n = nodes[i];
+    n._col = Math.max(0, Math.min(MAXCOL, n.lockedCol !== null && n.lockedCol !== undefined ? n.lockedCol : autoCol[n.id]));
+    if (n._col > maxCol) maxCol = n._col;
+    if (!cols[n._col]) cols[n._col] = [];
+    cols[n._col].push(n);
+  }
+  for (col in cols)
+    cols[col].sort(function(a, b){ return a.order - b.order || a.id - b.id; });
+  var colStep = (W - 2 * MARGIN) / Math.max(1, maxCol);
+  cachedColStep = colStep;
+  for (col in cols) {
+    colX = MARGIN + col * colStep;
+    yCursor = MARGIN;
+    list = cols[col];
+    for (i = 0; i < list.length; i++) {
+      n = list[i];
+      n._dw = Math.max(40, Math.min(320, n.w));
+      n._x = Math.max(0, Math.min(W - n._dw, colX + (colStep - n._dw) / 2));
+      n._y = yCursor;
+      yCursor += n._h + COLGAP;
+    }
+  }
+  var accOut = {}, accIn = {};
+  for (i = 0; i < nodes.length; i++) {
+    n = nodes[i]; outSum = 0; inSum = 0; nOut = 0; nIn = 0;
+    for (var j = 0; j < links.length; j++) {
+      l = links[j];
+      if (l.from === n.id) { outSum += l.value; nOut++; }
+      if (l.to === n.id)   { inSum  += l.value; nIn++;  }
+    }
+    needOut = nOut ? outSum * SCALE + GAPY * (nOut - 1) : 0;
+    needIn  = nIn  ? inSum  * SCALE + GAPY * (nIn  - 1) : 0;
+    n._h = Math.min(MAXH, Math.max(MINH, needOut, needIn));
+    accOut[n.id] = 0; accIn[n.id] = 0;
+  }
+  for (i = 0; i < links.length; i++) {
+    l = links[i];
+    var fa = findNode(l.from), fb = findNode(l.to);
+    if (!fa || !fb) { l._ok = false; continue; }
+    var h = Math.max(4, l.value * SCALE);   // ширина полосы = значение x 20 px
+    l._h = h;
+    l._x1 = fa._x + fa._dw; l._x2 = fb._x;
+    l._y1 = fa._y + accOut[fa.id]; l._y2 = fb._y + accIn[fb.id];
+    accOut[fa.id] += h + GAPY;
+    accIn[fb.id]   += h + GAPY;
+    l._ok = true;
+  }
+  var minX = W, minY = H, maxX = 0, maxY = 0;
+  for (i = 0; i < nodes.length; i++) {
+    n = nodes[i];
+    if (n._x < minX) minX = n._x;
+    if (n._y < minY) minY = n._y;
+    if (n._x + n._dw > maxX) maxX = n._x + n._dw;
+    if (n._y + n._h > maxY) maxY = n._y + n._h;
+  }
+  if (nodes.length === 0) { minX = 0; minY = 0; }
+  var cw = maxX - minX, chh = maxY - minY;
+  offX = Math.max(-minX, (W - cw) / 2 - minX + CPAD / 2);
+  offY = Math.max(-minY, (H - chh) / 2 - minY + CPAD / 2);
+}
+
+function renderContent(g) {
+  var i, n, l, a, b, x1, x2, y1, y2, h, mx, gg;
+  for (i = 0; i < links.length; i++) {
+    l = links[i];
+    if (!l._ok) continue;
+    a = findNode(l.from); b = findNode(l.to);
+    x1 = l._x1; x2 = l._x2; y1 = l._y1; y2 = l._y2; h = l._h; mx = (x1 + x2) / 2;
+    gg = g.createLinearGradient(x1, y1 + h / 2, x2, y2 + h / 2);
+    gg.addColorStop(0, hexRgba(a.color, 0.62));
+    gg.addColorStop(1, hexRgba(b.color, 0.62));
+    g.beginPath();
+    g.moveTo(x1, y1);
+    g.bezierCurveTo(mx, y1, mx, y2, x2, y2);
+    g.lineTo(x2, y2 + h);
+    g.bezierCurveTo(mx, y2 + h, mx, y1 + h, x1, y1 + h);
+    g.closePath();
+    g.fillStyle = gg;
+    g.fill();
+  }
+  for (i = 0; i < nodes.length; i++) {
+    n = nodes[i];
+    g.fillStyle = n.color;
+    g.fillRect(n._x, n._y, n._dw, n._h);
+    g.strokeStyle = selected === n.id ? "#ffffff" : "rgba(255,255,255,.35)";
+    g.lineWidth = selected === n.id ? 2.5 : 1;
+    g.strokeRect(n._x, n._y, n._dw, n._h);
+    g.fillStyle = "#fff";
+    g.font = "bold 13px system-ui, sans-serif";
+    g.textAlign = "center";
+    g.fillText(n.label, n._x + n._dw / 2, n._y + n._h / 2 + 4.5);
+  }
+}
+
+function draw() {
+  try {
+    layout();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#31313c";
+    ctx.save();
+    ctx.translate(offX, offY);
+    for (var x1 = 0; x1 < W; x1 += 40)
+      for (var yy = 0; yy < H; yy += 40)
+        ctx.fillRect(x1, yy, 1.5, 1.5);
+    renderContent(ctx);
+    ctx.restore();
+  } catch (e) { showErr(e); }
+}
+
+function pos(e) {
+  var r = c.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
+}
+
+function worldPos(e) {          // координаты мира: canvas минус единый сдвиг центрирования
+  var p = pos(e);
+  return { x: p.x - offX, y: p.y - offY };
+}
+
+function hitTest(x, y) {
+  for (var i = nodes.length - 1; i >= 0; i--) {
+    var n2 = nodes[i];
+    if (x >= n2._x && x <= n2._x + n2._dw && y >= n2._y && y <= n2._y + n2._h) return n2.id;
+  }
+  return null;
+}
+
+c.addEventListener("mousedown", function(e) {
+  var p = worldPos(e), id = hitTest(p.x, p.y);
+  if (mode === "add") {
+    if (id === null) { nodes.push(mkNode(p.x, p.y)); draw(); refreshProps(); }
+    return;
+  }
+  if (mode === "link") {
+    if (id === null) return;
+    if (linkFrom === null) { linkFrom = id; refreshProps(); return; }
+    if (id !== linkFrom) commitLink(linkFrom, id);
+    return;
+  }
+  selected = id;
+  if (id !== null) { dragging = id; dragStart = p; dragOrder0 = findNode(id).order; }
+  refreshProps(); draw();
+});
+
+c.addEventListener("mousemove", function(e) {
+  if (dragging === null || mode !== "select") return;
+  var p = worldPos(e), n = findNode(dragging);
+  if (!n) return;
+  var dc = Math.round((p.x - MARGIN) / cachedColStep) - Math.round((dragStart.x - MARGIN) / cachedColStep);
+  if (dc !== 0) {
+    var base = n.lockedCol !== null && n.lockedCol !== undefined ? n.lockedCol : n._col;
+    n.lockedCol = Math.max(0, Math.min(MAXCOL, base + dc));
+  }
+  n.order = dragOrder0 + (p.y - dragStart.y) / 14;
+  draw(); refreshProps();
+});
+
+c.addEventListener("mouseup", function() { dragging = null; });
+
+c.addEventListener("dblclick", function(e) {
+  var id = hitTest(worldPos(e).x, worldPos(e).y);
+  if (id === null) return;
+  var n = findNode(id);
+  var v = prompt("Подпись узла:", n.label);
+  if (v !== null) { n.label = v.trim() || "Узел"; draw(); refreshProps(); }
+});
+
+function commitLink(fromId, toId) {
+  var v = Math.max(1, parseInt(document.getElementById("linkValue").value || "3", 10) || 1);
+  links.push({ from: fromId, to: toId, value: v });
+  linkFrom = null; draw(); refreshProps();
+}
+
+function refreshProps() {
+  var n = selected !== null ? findNode(selected) : null;
+  document.getElementById("noSel").style.display = n ? "none" : "block";
+  document.getElementById("pLabel").disabled = !n;
+  document.getElementById("pColor").disabled = !n;
+  document.getElementById("pW").disabled = !n;
+  document.getElementById("btnDelNode").disabled = !n;
+  if (n) {
+    document.getElementById("pLabel").value = n.label;
+    document.getElementById("pColor").value = n.color;
+    document.getElementById("pW").value = Math.round(n.w);
+    document.getElementById("pHInfo").value = Math.round(n._h) + " px — из суммы потоков (потолок 340)";
+    document.getElementById("pX").value = Math.round(n._x);
+    document.getElementById("pY").value = Math.round(n._y);
+  }
+  var box = document.getElementById("newLinkBox");
+  if (linkFrom !== null) {
+    var a = findNode(linkFrom);
+    document.getElementById("newLinkText").textContent = "Источник: " + (a ? a.label : "?") + " → кликните по узлу-приёмнику";
+    box.style.display = "block";
+  } else { box.style.display = "none"; }
+
+  var list = document.getElementById("linksList");
+  list.innerHTML = "";
+  for (var i = 0; i < links.length; i++) {
+    var l = links[i];
+    var fa = findNode(l.from), fb = findNode(l.to);
+    if (!fa || !fb) continue;
+    var row = document.createElement("div");
+    row.className = "link-row";
+    var name = document.createElement("span");
+    name.className = "name";
+    name.innerHTML = '<span class="chip" style="background:' + fa.color + '"></span><span class="chip" style="background:' + fb.color + '"></span>' + esc(fa.label) + " → " + esc(fb.label);
+    var val = document.createElement("input");
+    val.type = "number"; val.min = "1"; val.step = "1"; val.value = l.value;
+    val.addEventListener("input", (function(idx){ return function(){ setLinkValue(idx, val.value); }; })(i));
+    val.addEventListener("change", (function(idx){ return function(){ setLinkValue(idx, val.value); refreshProps(); }; })(i));
+    var del = document.createElement("button");
+    del.textContent = "×";
+    del.addEventListener("click", (function(idx){ return function(){ links.splice(idx, 1); draw(); refreshProps(); }; })(i));
+    row.append(name, val, del);
+    list.appendChild(row);
+  }
+  document.getElementById("btnSelect").classList.toggle("active", mode === "select");
+  document.getElementById("btnAdd").classList.toggle("active", mode === "add");
+  document.getElementById("btnLink").classList.toggle("active", mode === "link");
+  var hint = document.getElementById("hint");
+  if (mode === "add") hint.textContent = "Режим: добавление узлов — клик по пустому месту (ширина узла = заданная, высота = сумма потоков; диаграмма центрируется сама)";
+  else if (mode === "link") hint.textContent = linkFrom !== null ? "Режим: связь — выберите узел-приёмник (Esc — отмена)" : "Режим: связь — выберите узел-источник (ширина полосы = значение × 20 px; градиент полупрозрачный: его цвет → цвет приёмника)";
+  else hint.textContent = "Режим: выбор — перетаскивание: горизонталь = колонка, вертикаль = порядок в колонке · Del — удалить · двойной клик — подпись";
+}
+
+function wireProp(id, setter) {
+  document.getElementById(id).addEventListener("input", function() {
+    var n = selected !== null ? findNode(selected) : null;
+    if (!n) return;
+    setter(n, document.getElementById(id).value);
+    draw();
+  });
+}
+wireProp("pLabel", function(n, v){ n.label = v; });
+wireProp("pColor", function(n, v){ n.color = v; });
+wireProp("pW", function(n, v){ var t = parseInt(v, 10); if (!isNaN(t)) n.w = Math.max(40, Math.min(320, t)); });
+
+function setMode(m) { mode = m; linkFrom = null; selected = null; refreshProps(); draw(); }
+document.getElementById("btnSelect").addEventListener("click", function(){ setMode("select"); });
+document.getElementById("btnAdd").addEventListener("click", function(){ setMode("add"); });
+document.getElementById("btnLink").addEventListener("click", function(){ setMode("link"); });
+document.getElementById("btnDelNode").addEventListener("click", deleteSelected);
+document.getElementById("btnCancelLink").addEventListener("click", function(){ linkFrom = null; refreshProps(); });
+
+document.getElementById("btnAuto").addEventListener("click", function() {
+  for (var i = 0; i < nodes.length; i++) { nodes[i].lockedCol = null; nodes[i].order = nodes[i].id; }
+  draw(); refreshProps();
+});
+
+function deleteSelected() {
+  if (selected === null) return;
+  nodes = nodes.filter(function(nd){ return nd.id !== selected; });
+  links = links.filter(function(lk){ return lk.from !== selected && lk.to !== selected; });
+  selected = null; draw(); refreshProps();
+}
+
+document.addEventListener("keydown", function(e) {
+  if (e.key === "Escape") { linkFrom = null; refreshProps(); }
+  if ((e.key === "Delete" || e.key === "Backspace") && e.target.tagName !== "INPUT") { e.preventDefault(); deleteSelected(); }
+});
+
+function saveJSON() {
+  var blob = new Blob([JSON.stringify({ nodes: nodes, links: links, nextId: nextId, nextOrder: nextOrder }, null, 2)], { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "sankey-project.json"; a.click();
+  URL.revokeObjectURL(a.href);
+}
+document.getElementById("btnSave").addEventListener("click", saveJSON);
+
+var fileInput = document.getElementById("fileInput");
+document.getElementById("btnOpen").addEventListener("click", function(){ fileInput.click(); });
+fileInput.addEventListener("change", function() {
+  var f = fileInput.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function() {
+    try {
+      var d = JSON.parse(reader.result);
+      if (!Array.isArray(d.nodes) || !Array.isArray(d.links)) throw new Error("нет массивов nodes/links");
+      var ids = {}, i;
+      for (i = 0; i < d.nodes.length; i++) ids[d.nodes[i].id] = true;
+      var clean = [];
+      for (i = 0; i < d.links.length; i++) {
+        var lk = d.links[i];
+        if (typeof lk.from === "number" && typeof lk.to === "number" && typeof lk.value === "number" && ids[lk.from] && ids[lk.to] && lk.from !== lk.to)
+          clean.push(lk);
+      }
+      nodes = d.nodes.map(function(n){ return Object.assign({ lockedCol: null, order: 0, _x: 0, _y: 0, _h: 0, _dw: 140 }, n); });
+      links = clean;
+      nextId = d.nextId || nodes.length + 1;
+      nextOrder = d.nextOrder || nodes.length;
+      selected = null; linkFrom = null;
+      draw(); refreshProps();
+      alert("Открыт проект: " + nodes.length + " узлов, " + clean.length + " связей");
+    } catch (err) { alert("Не удалось открыть файл: " + (err.message || err)); }
+  };
+  reader.readAsText(f);
+  fileInput.value = "";
+});
+
+document.getElementById("btnExport").addEventListener("click", function() {
+  layout();
+  var tmp = document.createElement("canvas");
+  tmp.width = W; tmp.height = H;
+  var t = tmp.getContext("2d");
+  t.fillStyle = "#ffffff"; t.fillRect(0, 0, W, H);
+  t.save();
+  t.translate(offX, offY);     // тот же сдвиг центрирования, что на экране
+  renderContent(t);
+  t.restore();
+  tmp.toBlob(function(blob) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "sankey.png"; a.click();
+    URL.revokeObjectURL(a.href);
+  }, "image/png");
+});
+
+function esc(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+var REQUIRED_IDS = ["c","btnSelect","btnAdd","btnLink","btnAuto","btnSave","btnOpen","btnExport","fileInput","hint","errbar","tools","wrap","pLabel","pColor","pW","pHInfo","pX","pY","noSel","btnDelNode","linkValue","newLinkBox","newLinkText","btnCancelLink","linksList"];
+for (var k = 0; k < REQUIRED_IDS.length; k++) {
+  if (!document.getElementById(REQUIRED_IDS[k])) {
+    showErr({ message: "Разметка не содержит id: " + REQUIRED_IDS[k] });
+  }
+}
+
+try { draw(); refreshProps(); } catch (e) { showErr(e); }
+</script>
+</body>
+</html>
